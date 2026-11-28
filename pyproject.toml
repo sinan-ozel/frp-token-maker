@@ -3,22 +3,27 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "<SERVER-NAME>"
+name = "frp-token-maker"
 dynamic = ["version"]
-description = ""
+description = "Turns photos into round RPG tokens: every face, framed, one transparent PNG each. REST API and MCP server."
 readme = "README.md"
 authors = [
-    { name = "", email = "" },
+    { name = "Sinan Ozel", email = "sinan.ozel@pm.me" },
 ]
 license = "MIT"
 license-files = ["LICENSE"]
+requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=3.2.4",
+    "fastapi>=0.115.0",
     "uvicorn>=0.30.0",
+    "python-multipart>=0.0.18",
+    "opencv-python-headless>=4.10.0",
+    "numpy>=2.0",
+    "pillow>=11.0.0",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent"
 ]
 
@@ -28,7 +33,8 @@ test = [
     "pytest-cov>=3.0.0",         # For test coverage reporting
     "pytest-depends>=1.0.1",     # For test dependency management
     "pytest-mock>=3.14.0",       # For mocking in tests
-    "pytest-mcp-tools==0.2.1",   # For testing MCP tool endpoints
+    "pytest-mcp-tools==0.3.0",   # For testing MCP tool endpoints
+    "pytest-openapi==0.3.1",     # For contract-testing the REST API against /openapi.json
     "httpx>=0.28.1",             # For HTTP calls in tests
 ]
 
@@ -71,12 +77,15 @@ recursive = true
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["server*"]
+include = ["frp_token_maker*"]
+
+[tool.setuptools.package-data]
+frp_token_maker = ["assets/*.png"]
 
 [tool.setuptools.dynamic]
-version = { attr = "server.__version__" }
+version = { attr = "frp_token_maker.__version__" }
 
 [project.urls]
-Homepage = "https://github.com/<ORGANIZATION>/<SERVER-NAME>"
-Issues = "https://github.com/<ORGANIZATION>/<SERVER-NAME>/issues"
-Documentation = "https://<ORGANIZATION>.github.io/<SERVER-NAME>/"
+Homepage = "https://github.com/sinan-ozel/frp-token-maker"
+Issues = "https://github.com/sinan-ozel/frp-token-maker/issues"
+Documentation = "https://sinan-ozel.github.io/frp-token-maker/"

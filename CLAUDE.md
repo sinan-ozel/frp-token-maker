@@ -1,154 +1,107 @@
-# CLAUDE.md — MCP Server Template
+# CLAUDE.md — frp-token-maker
 
-This repo is a **template** for building Python MCP servers. It is not a runnable application itself — the `server/` directory contains placeholder code that the user replaces with their actual tools.
+REST API + MCP server (one process) that turns photos into round RPG
+tokens: every face found in a picture is put in a frame, one RGBA PNG per
+face. Every dev operation runs through Docker Compose — Docker is the only
+requirement.
 
 ## Architecture
 
-Every dev operation runs through Docker Compose. There is no expectation that Python or any tool is installed locally — Docker is the only requirement.
-
 ```
-Dockerfile               ← root; builds the MCP server image
-server/main.py           ← the MCP server (FastMCP, streamable-http, port 8000)
-server/__init__.py       ← version string: __version__ = "x.y.z"
-pyproject.toml           ← dependencies + tool config (black/ruff/isort/docformatter)
-```
-
-## Key Conventions
-
-### Source directory
-Server code lives in `server/`. All tooling (reformat, lint, test Dockerfiles) references `server/`. When the user renames this to their actual module name, they must update every path in: `Dockerfile`, `reformat/Dockerfile`, `lint/Dockerfile`, `docs-validate/Dockerfile`, `tests/Dockerfile`, `tests/docker-compose.yaml`, `reformat/reformat.sh`, `lint/lint.sh`, `pyproject.toml`.
-
-### Placeholders to replace
-- `<SERVER-NAME>` — hyphenated (Docker image name, GitHub repo name, badge URLs)
-- `<ORGANIZATION>` — GitHub org or username
-
-### Version
-`server/__init__.py` holds `__version__`. CI reads it with a regex (no import needed). Bumping this above the last git tag triggers a stable Docker Hub release on the next main push.
-
-### MCP transport
-FastMCP with `transport="streamable-http"`. Endpoint at `/mcp` (POST). Port 8000. This is the current MCP standard — prefer it over the older SSE transport.
-
-Always use Pydantic BaseModels with detailed Field descriptions when writing tools.
-
-## Directory Structure
-
-```
-reformat/               docker-compose + Dockerfile + reformat.sh
-                        runs black, docformatter, isort on server/ and tests/
-                        volume-mounts project root so changes write back to host
-
-lint/                   docker-compose + Dockerfile + lint.sh
-                        runs ruff check on server/ and tests/ (read-only)
-
-docs-validate/          docker-compose + Dockerfile
-                        runs mkdocs build --strict
-                        volume-mounts project root for docs/ and mkdocs.yml
-
-tests/                  docker-compose with TWO services:
-                        1. mcp-server  — root Dockerfile, health-checked on port 8000
-                        2. test        — tests/Dockerfile, waits for server healthy
-                        test command: pytest --mcp-tools=http://mcp-server:8000 tests/
-
-inspector/              docker-compose with TWO services:
-                        1. mcp-server  — same as above
-                        2. mcp-inspector — ghcr.io/modelcontextprotocol/inspector
-                        inspector pre-pointed at http://mcp-server:8000/mcp
-                        UI accessible at http://localhost:6274 (check logs for token)
-
-.github/workflows/ci.yaml   full pipeline (see below)
-.vscode/tasks.json           tasks: test, lint, reformat, validate-docs, inspector
-scripts/semver_compare.py    used by CI to compare version strings
+frp_token_maker/
+  main.py        ← FastAPI app: REST router + /healthz, MCP app mounted at "/"
+                   (serves /mcp), OpenAPI post-processing
+  api.py         ← REST routes (/api/v1) + OpenAPI examples
+  mcp_server.py  ← FastMCP tools; same TokenMaker calls as the REST routes
+  maker.py       ← TokenMaker: in-memory uploads (TTL), stock frames, pipeline
+  tokens.py      ← image decoding, frame-opening detection, crop, compositing
+  faces.py       ← YuNet face detection
+  models.py      ← Pydantic request/response models shared by REST and MCP
+  config.py      ← env-var settings
+  assets/sample.png  ← built-in upload `sample` (same as tests/fixtures/faces.png)
+  __init__.py    ← __version__ (CI reads it with a regex)
+frames/          ← stock frames (RGBA PNGs) + manifest.json, copied into the image
+frames/generate/ ← procedural frame renderer (own docker-compose); output is CC0
 ```
 
-## CI/CD Pipeline
+- REST and MCP must stay in step: add an operation to `TokenMaker`, then
+  expose it in both `api.py` and `mcp_server.py`.
+- The YuNet ONNX model is downloaded at image build time (Dockerfile, pinned
+  commit + sha256). Detection runs on a copy downscaled to
+  `DETECT_MAX_SIDE`; crops come from the original.
+- Compositing works for any frame shape: the opening is the alpha<128 region
+  connected to the centre (grown ~1%); the square crop covers its bbox, is
+  masked to it, and the frame is composited on top. Opaque centre /
+  unenclosed opening → `InvalidFrameError` (REST 422 with FastAPI's
+  validation-error shape, `loc: ["body", "frame"]`; MCP tool error).
+- Responses avoid `null` (FastAPI drops nulls from OpenAPI examples, which
+  breaks pytest-openapi's example comparison); e.g. `score` is `0` for
+  `whole_image` tokens.
+- Uploads live in memory with a TTL — fine for one replica only.
 
-Jobs and their dependencies:
+## Conventions
 
-```
-reformat → lint     (parallel after reformat)
-reformat → test
-           ↓
-         detect-changes
-           ↓ (main only, when changed)
-         publish  →  publish-docs
-```
-
-- **reformat**: on non-main branches, commits reformatted code back to the branch
-- **publish**: pushes to Docker Hub using `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets
-  - stable: tags both `x.y.z` and `latest`
-  - dev: tags only `x.y.z.devYYYYMMDDHHMM`
-- **publish-docs**: runs `mike deploy` to gh-pages (only if `docs/` dir and `mkdocs.yml` exist)
-
-The old `.github/ci.yaml` is superseded by `.github/workflows/ci.yaml`. The old file can be deleted.
-
-## Adding Tools
-
-Edit `server/main.py`. Always use Pydantic BaseModels with `Field` descriptions for input validation:
-
-```python
-from pydantic import BaseModel, Field
-
-class MyToolInput(BaseModel):
-    """Input model for my_tool."""
-    param: str = Field(description="Description of the parameter")
-
-@mcp.tool()
-def my_tool(input: MyToolInput) -> str:
-    """What this tool does (shown in MCP clients)."""
-    return f"result: {input.param}"
-```
-
-Run `inspector` task to test in the browser UI, or `test` task to run the automated suite.
-
-## JSON Schema Conventions
-
-When defining tool input schemas with Pydantic, follow these rules:
-
-### No null values allowed
-By default, JSON Schema allows `null` for any type. To explicitly reject null values, use `json_schema_extra` to add the `not: {type: null}` constraint:
-
-```python
-from pydantic import BaseModel, Field
-
-class GetCapitalInput(BaseModel):
-    """Input model for get_capital tool."""
-
-    nation: str = Field(
-        json_schema_extra={
-            "type": "string",
-            "not": {"type": "null"},
-            "description": "The name of the Eberron nation."
-        }
-    )
-```
-
-This generates:
-```json
-{
-  "type": "object",
-  "properties": {
-    "nation": {
-      "type": "string",
-      "not": {"type": "null"},
-      "description": "The name of the Eberron nation."
-    }
-  },
-  "required": ["nation"]
-}
-```
-
-**Why this matters**: Per JSON-RPC 2.0 spec, `params: null` is an **Invalid Request** (`-32600`), while missing required params or wrong types is **Invalid Params** (`-32602`). Without the `not: {type: null}` constraint, null values may be accepted and validated differently than intended.
+- Tools take one Pydantic model argument (`input`) with detailed `Field`
+  descriptions (`list_frames` takes none). Required inputs carry
+  `json_schema_extra={"not": {"type": "null"}}` (`models.NOT_NULL`).
+- Invalid tool input is a tool execution error (`isError: true`), per the MCP
+  spec (2025-11-25) — FastMCP's default. Never pass
+  `--mcp-tools-legacy-invalid-params`.
+- Every OpenAPI field needs a description and every response an example
+  (pytest-openapi enforces it). `main._openapi` adds descriptions to FastAPI's
+  built-in schemas.
 
 ## Testing
 
-Tests use `pytest-mcp-tools==0.2.0`. The `--mcp-tools=http://mcp-server:8000` flag points the plugin at the running server. The test container depends on `mcp-server` being healthy before starting.
+`tests/docker-compose.yaml`: `mcp-server` → `test`:
 
-Add tests in `tests/test_*.py`. The `test_unit.py` placeholder just asserts True.
+```
+pytest --mcp-tools=http://mcp-server:8000 --openapi=http://mcp-server:8000 \
+       --openapi-ignore='/(image|uploads)$' \
+       --openapi-no-strict-example-checking tests/
+```
 
-## Dependencies
+- pytest-openapi only sends JSON, so `POST /uploads` (multipart) and the
+  binary `GET /frames/{id}/image` are ignored there and tested in
+  `tests/test_api.py`.
+- pytest-openapi runs in **lenient** mode: it generates `/tokens` bodies
+  from the schema, and their made-up upload ids get the documented 404,
+  which strict mode would count as failures. Lenient mode accepts any
+  documented status and checks it against its schema. `tests/test_api.py`
+  checks the exact behaviour (token counts, sizes, alpha).
+- Id fields (`image`, `frame`, `upload_id`) have no `pattern`:
+  pytest-openapi 0.3.1 enumerated every match of a pattern, which never
+  finishes for a 32-hex-digit id (fixed in 0.3.2). With >= 0.3.2, patterns
+  whose first alternative is always valid (`^(sample|[0-9a-f]{32})$`) plus
+  `image`/`frame` as the first body fields would allow strict mode again.
+- Keep the `/tokens` example at exactly one token (the `sample` photo has
+  one face) and build the `/frames` example from the manifest.
+- Fixtures: `tests/fixtures/faces.png` (synthetic face, score ~0.89, so tests
+  use `score_threshold=0.5`); the two-face picture, custom frames and the
+  no-face picture are built in `conftest.py`.
 
-Install order in Dockerfiles: `pip install -e ".[<group>]"` — the package is editable-installed from the copied `pyproject.toml`. Groups:
-- `.[dev]` — reformat + lint containers
-- `.[test]` — test container
-- `.[docs]` — docs-validate container
-- base (no extras) — root Dockerfile / production server
+## Frames
+
+`frames/manifest.json` lists `id, name, description, file, license, author,
+source_url`. The generator rewrites its own entries and keeps hand-added ones,
+so CC/CC-BY frames can be dropped in with attribution. Re-render with the
+`generate-frames` VS Code task (deterministic; takes a few minutes).
+
+## Tooling
+
+reformat (black, docformatter, isort), lint (ruff), docs-validate (mkdocs),
+inspector (server + MCP Inspector on :6274) — each a docker-compose under its
+own folder; VS Code tasks in `.vscode/tasks.json`. Dependency groups in
+`pyproject.toml`: base (server), `.[test]`, `.[dev]`, `.[docs]`.
+
+## CI/CD
+
+`.github/workflows/ci.yaml`: reformat (auto-commits on non-main branches) →
+lint + test → on `main`, `publish` pushes the image to Docker Hub (secrets
+`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`). Bumping `__version__` above the last
+tag cuts a stable release (`<version>` + `latest`, tag `v<version>`, GitHub
+Release, docs via mike); other code changes on `main` push a
+`<version>.dev<timestamp>` image. Nothing is released if only docs/CI files
+changed since the last tag.
+
+Releases run on every push to `main`, which includes merged pull requests.

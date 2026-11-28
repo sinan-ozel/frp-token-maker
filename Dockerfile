@@ -13,12 +13,23 @@ ARG SOURCE_URL
 ARG DOCS_URL
 ARG IMAGE_URL
 
+# YuNet face detector (MIT, opencv_zoo), pinned to a commit and checksum.
+ARG YUNET_URL=https://github.com/opencv/opencv_zoo/raw/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+ARG YUNET_SHA256=8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+
 WORKDIR /app
 
+RUN mkdir -p /app/models \
+    && python -c "import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" \
+       "${YUNET_URL}" /app/models/face_detection_yunet_2023mar.onnx \
+    && echo "${YUNET_SHA256}  /app/models/face_detection_yunet_2023mar.onnx" | sha256sum -c -
+
 COPY pyproject.toml .
-COPY server/ ./server/
+COPY frp_token_maker/ ./frp_token_maker/
 
 RUN pip install --no-cache-dir -e "."
+
+COPY frames/manifest.json frames/*.png ./frames/
 
 EXPOSE 8000
 
@@ -34,4 +45,4 @@ LABEL org.opencontainers.image.title="${TITLE}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${GIT_REVISION}"
 
-CMD ["python", "server/main.py"]
+CMD ["python", "-m", "frp_token_maker"]

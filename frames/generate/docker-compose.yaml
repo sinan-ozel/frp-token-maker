@@ -1,0 +1,10 @@
+# Re-renders the stock frames into ../ (frames/). Deterministic: the output
+# should match the committed PNGs unless the generator changed.
+#   docker compose -f frames/generate/docker-compose.yaml up --build --abort-on-container-exit
+services:
+  generate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ..:/frames

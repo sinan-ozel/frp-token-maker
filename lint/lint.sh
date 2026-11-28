@@ -5,7 +5,7 @@ echo ""
 echo "=========================================="
 echo "Running Ruff (linter)..."
 echo "=========================================="
-ruff check ./server ./tests
+ruff check ./frp_token_maker ./tests
 
 echo ""
 echo "=========================================="

@@ -4,12 +4,24 @@
     {
       "label": "test",
       "type": "shell",
-      "command": "docker rm -f mcp-server test-runner 2>/dev/null || true && docker compose -f ${workspaceFolder}/tests/docker-compose.yaml up --build --remove-orphans --force-recreate --abort-on-container-exit --exit-code-from test",
+      "command": "docker rm -f mcp-server test-runner 2>/dev/null || true && docker compose -f ${workspaceFolder}/tests/docker-compose.yaml down -v --remove-orphans && docker compose -f ${workspaceFolder}/tests/docker-compose.yaml up --build --remove-orphans --force-recreate --abort-on-container-exit --exit-code-from test",
       "problemMatcher": [],
       "group": {
         "kind": "test",
         "isDefault": true
       },
+      "presentation": {
+        "reveal": "always",
+        "panel": "new"
+      }
+    },
+    {
+      "label": "generate-frames",
+      "detail": "Re-renders the procedural stock frames into frames/ and updates frames/manifest.json (takes a few minutes). Only needed after changing frames/generate/src/generate.py.",
+      "type": "shell",
+      "command": "docker compose -f ${workspaceFolder}/frames/generate/docker-compose.yaml up --build --abort-on-container-exit --exit-code-from generate; docker compose -f ${workspaceFolder}/frames/generate/docker-compose.yaml down",
+      "problemMatcher": [],
+      "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "new"
@@ -70,7 +82,7 @@
     },    {
       "label": "inspector",
       "type": "shell",
-      "command": "docker rm -f mcp-server mcp-inspector 2>/dev/null || true && docker compose -f ${workspaceFolder}/inspector/docker-compose.yaml down --remove-orphans && docker compose -f ${workspaceFolder}/inspector/docker-compose.yaml up --build",
+      "command": "docker rm -f mcp-server mcp-inspector 2>/dev/null || true && docker compose -f ${workspaceFolder}/inspector/docker-compose.yaml down -v --remove-orphans && docker compose -f ${workspaceFolder}/inspector/docker-compose.yaml up --build",
       "problemMatcher": [],
       "isBackground": true,
       "group": "none",

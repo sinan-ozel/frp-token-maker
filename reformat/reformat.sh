@@ -5,19 +5,19 @@ echo ""
 echo "=========================================="
 echo "Running Black (code formatter)..."
 echo "=========================================="
-black server/ tests/
+black frp_token_maker/ tests/
 
 echo ""
 echo "=========================================="
 echo "Running docformatter (docstring formatter)..."
 echo "=========================================="
-docformatter server/ tests/
+docformatter frp_token_maker/ tests/
 
 echo ""
 echo "=========================================="
 echo "Running isort (import sorter)..."
 echo "=========================================="
-isort server/ tests/
+isort frp_token_maker/ tests/
 
 echo ""
 echo "=========================================="

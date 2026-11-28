@@ -1,10 +1,10 @@
-site_name: <SERVER-NAME>
-site_description: ...
-site_author: <AUTHOR-NAME>
-site_url: https://<ORGANIZATION>.github.io/<SERVER-NAME>/
+site_name: frp-token-maker
+site_description: Turn photos into round RPG tokens, as a REST API or an MCP server.
+site_author: Sinan Ozel
+site_url: https://sinan-ozel.github.io/frp-token-maker/
 
-repo_name: <ORGANIZATION>/<SERVER-NAME>
-repo_url: https://github.com/<ORGANIZATION>/<SERVER-NAME>
+repo_name: sinan-ozel/frp-token-maker
+repo_url: https://github.com/sinan-ozel/frp-token-maker
 
 theme:
   name: material
@@ -87,12 +87,8 @@ markdown_extensions:
   - pymdownx.mark
   - pymdownx.tilde
 
-extra_javascript:
-  - javascripts/mathjax.js
-  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
-
-extra_css:
-  - stylesheets/extra.css
-
 nav:
   - Home: index.md
+  - REST API: rest-api.md
+  - MCP server: mcp.md
+  - Reference: reference.md

@@ -1,0 +1,49 @@
+{
+  "frames": [
+    {
+      "id": "classic-fantasy",
+      "name": "Classic Fantasy",
+      "description": "Gold ring with a stone channel, beading and four gems.",
+      "file": "classic-fantasy.png",
+      "license": "CC0-1.0",
+      "author": "frp-token-maker contributors (procedurally generated)",
+      "source_url": "https://github.com/sinan-ozel/frp-token-maker/tree/main/frames/generate"
+    },
+    {
+      "id": "steampunk",
+      "name": "Steampunk",
+      "description": "Brass gear ring with rivets, a copper band and small gears.",
+      "file": "steampunk.png",
+      "license": "CC0-1.0",
+      "author": "frp-token-maker contributors (procedurally generated)",
+      "source_url": "https://github.com/sinan-ozel/frp-token-maker/tree/main/frames/generate"
+    },
+    {
+      "id": "arcanapunk",
+      "name": "Arcanapunk",
+      "description": "Gunmetal ring with glowing runes, sigils and an energy band.",
+      "file": "arcanapunk.png",
+      "license": "CC0-1.0",
+      "author": "frp-token-maker contributors (procedurally generated)",
+      "source_url": "https://github.com/sinan-ozel/frp-token-maker/tree/main/frames/generate"
+    },
+    {
+      "id": "sylvan",
+      "name": "Sylvan",
+      "description": "Wooden ring wrapped in leaves and berries.",
+      "file": "sylvan.png",
+      "license": "CC0-1.0",
+      "author": "frp-token-maker contributors (procedurally generated)",
+      "source_url": "https://github.com/sinan-ozel/frp-token-maker/tree/main/frames/generate"
+    },
+    {
+      "id": "infernal",
+      "name": "Infernal",
+      "description": "Spiked black iron with a molten inner ring.",
+      "file": "infernal.png",
+      "license": "CC0-1.0",
+      "author": "frp-token-maker contributors (procedurally generated)",
+      "source_url": "https://github.com/sinan-ozel/frp-token-maker/tree/main/frames/generate"
+    }
+  ]
+}

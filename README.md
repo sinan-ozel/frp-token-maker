@@ -1,222 +1,175 @@
-![CI/CD](https://github.com/<ORGANIZATION>/<SERVER-NAME>/actions/workflows/ci.yaml/badge.svg?branch=main)
-![Docker Hub](https://img.shields.io/docker/v/<ORGANIZATION>/<SERVER-NAME>?label=Docker%20Hub)
-[![Docker Pulls <SERVER-NAME>](https://img.shields.io/docker/pulls/<ORGANIZATION>/<SERVER-NAME>?label=docker%20pulls%20<SERVER-NAME>)](https://hub.docker.com/r/<ORGANIZATION>/<SERVER-NAME>)
-![License](https://img.shields.io/github/license/<ORGANIZATION>/<SERVER-NAME>.svg)
+![CI/CD](https://github.com/sinan-ozel/frp-token-maker/actions/workflows/ci.yaml/badge.svg?branch=main)
+![License](https://img.shields.io/github/license/sinan-ozel/frp-token-maker.svg)
 
-# MCP Server Template
+# frp-token-maker
 
-A production-ready template for building [Model Context Protocol (MCP)](https://modelcontextprotocol.io) servers in Python. Everything runs through Docker Compose — no local Python installation required beyond Docker itself.
+Turns photos into round RPG tokens. Upload a picture: every face in it is
+found, cropped and put in a token frame, one transparent PNG per face.
 
-## What's Included
+One process serves both a **REST API** (OpenAPI at `/docs`) and an **MCP
+server** (`/mcp`, Streamable HTTP), so the same token maker is available to
+scripts, web apps and AI assistants.
 
-- **MCP server skeleton** — `server/main.py` using [FastMCP](https://github.com/jlowin/fastmcp) with **Streamable HTTP + SSE** transport on port 8000
-- **Containerized tooling** — reformat, lint, validate-docs, and test all run via `docker compose`
-- **MCP Inspector** — visual browser UI for testing and debugging your tools
-- **Automated CI/CD** — GitHub Actions that reformat on branches, lint + test on every push, publish to Docker Hub on main
-- **SemVer releases** — stable vs. dev version logic driven by `server/__init__.py`
-- **VS Code tasks** — one-click access to every workflow from the Command Palette
+- Face detection: [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)
+  (MIT, CPU-only, milliseconds per photo), downloaded into the image at build
+  time.
+- Five stock frames (all CC0), or **any frame you upload**: a PNG with a
+  transparent opening in the middle.
+- Synchronous: one request in, tokens out.
+
+| classic-fantasy | steampunk | arcanapunk | sylvan | infernal |
+|---|---|---|---|---|
+| ![](frames/classic-fantasy.png) | ![](frames/steampunk.png) | ![](frames/arcanapunk.png) | ![](frames/sylvan.png) | ![](frames/infernal.png) |
 
 ---
 
-## Quickstart
+## Run it
 
-### 1. Create a repo from this template
+```bash
+docker build -t frp-token-maker .
+docker run --rm -p 8000:8000 frp-token-maker
+```
 
-Click **"Use this template"** on GitHub.
+- REST docs: http://localhost:8000/docs
+- MCP endpoint: http://localhost:8000/mcp
+- Health: http://localhost:8000/healthz
 
-### 2. Replace placeholders
+---
 
-Find and replace these strings across the entire repo:
+## REST API (`/api/v1`)
 
-| Placeholder | Replace with | Used in |
+| Method | Path | What it does |
 |---|---|---|
-| `<SERVER-NAME>` | `my-mcp-server` (hyphenated) | Docker image names, GitHub URLs, workflow env |
-| `<SERVER_NAME>` | `my_mcp_server` (underscored) | Not currently used — reserved if you rename `server/` |
-| `<ORGANIZATION>` | Your GitHub username or org | URLs, badges |
+| `POST` | `/uploads` | Multipart `file` (PNG/JPEG/WebP): a photo **or** a frame. Returns `{upload_id, width, height, has_transparency, expires_in}`. |
+| `POST` | `/tokens` | JSON options (below) → `{image_width, image_height, frame, fit, faces_detected, tokens: [...]}`; each token has `face`, `crop`, `score`, `width`, `height` and `image_base64` (RGBA PNG). |
+| `GET` | `/frames` | The stock frames, with license and attribution. |
+| `GET` | `/frames/{id}/image` | A stock frame as PNG (`?size=` to resize). |
 
-Run this to find all occurrences:
-```bash
-grep -r "<SERVER-NAME>\|<ORGANIZATION>" --include="*.yaml" --include="*.toml" --include="*.md" --include="*.py" .
-```
-
-### 3. Rename `server/` to your module name (optional but recommended)
+Try it without uploading anything: the built-in upload `sample` is a test
+portrait.
 
 ```bash
-mv server/ my_mcp_server/
-# Then update every reference to `server/` in:
-#   Dockerfile, reformat/Dockerfile, lint/Dockerfile, docs-validate/Dockerfile,
-#   tests/Dockerfile, tests/docker-compose.yaml, reformat/reformat.sh,
-#   lint/lint.sh, pyproject.toml ([tool.setuptools.packages.find] and
-#   [tool.setuptools.dynamic]), .github/workflows/ci.yaml (Get Current Version step)
+curl -s localhost:8000/api/v1/tokens -H 'content-type: application/json' \
+  -d '{"image": "sample", "frame": "steampunk", "size": 512, "score_threshold": 0.5}'
 ```
 
-### 4. Write your version into `server/__init__.py`
+With your own photo and frame:
 
-```python
-__version__ = "0.1.0"
+```bash
+PHOTO=$(curl -s -F file=@party.jpg localhost:8000/api/v1/uploads | jq -r .upload_id)
+FRAME=$(curl -s -F file=@my-frame.png localhost:8000/api/v1/uploads | jq -r .upload_id)
+curl -s localhost:8000/api/v1/tokens -H 'content-type: application/json' \
+  -d "{\"image\": \"$PHOTO\", \"frame\": \"$FRAME\"}" \
+  | jq -r '.tokens[0].image_base64' | base64 -d > token-0.png
 ```
 
-### 5. Fill in `pyproject.toml`
+### Token options
 
-- Set `name`, `description`, `authors`
-- Update `[project.urls]`
+| Field | Default | Meaning |
+|---|---|---|
+| `image` | — | `upload_id` of the photo, or `sample`. |
+| `frame` | `classic-fantasy` | A stock frame id, or the `upload_id` of an uploaded frame. |
+| `fit` | `face_to_frame` | `face_to_frame`: the token has the frame's size and the face is scaled into it. `frame_to_face`: the frame is scaled so its opening matches the face crop, keeping the face at its original resolution. |
+| `size` | `0` | Resize each token so its longer side is this many pixels; `0` keeps the natural size. |
+| `margin` | `0.35` | Room around the face, as a fraction of the face size on each side. The crop is squared up and kept inside the photo. |
+| `score_threshold` | `0.7` | Minimum detector confidence. Lower it for paintings or small faces. |
+| `nms_threshold` | `0.3` | Overlap threshold for merging duplicate detections. |
+| `max_faces` | `10` | At most this many tokens, most confident faces first. |
+| `no_face` | `skip` | No face found: `skip` returns no tokens; `whole_image` makes one token from the centred square of the photo. |
 
-### 6. Add your MCP tools in `server/main.py`
-
-```python
-from fastmcp import FastMCP
-
-mcp = FastMCP("my-mcp-server")
-
-@mcp.tool()
-def my_tool(param: str) -> str:
-    """Do something useful."""
-    return f"Result: {param}"
-
-if __name__ == "__main__":
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=8000)
-```
-
-### 7. Set up Docker Hub secrets in GitHub
-
-Go to **Settings → Secrets and variables → Actions** and add:
-
-| Secret | Value |
-|---|---|
-| `DOCKERHUB_USERNAME` | Your Docker Hub username |
-| `DOCKERHUB_TOKEN` | A Docker Hub access token (not your password) |
-
-### 8. (Optional) Set up GitHub Pages for docs
-
-Go to **Settings → Pages → Deploy from a branch**: `gh-pages`, `/` (root).
+Errors: unknown or expired upload / frame → `404`; an unreadable image, or a
+frame without an enclosed transparent opening → `422` (FastAPI's validation
+error shape); too many pixels → `413`.
 
 ---
 
-## MCP Transport
+## MCP tools
 
-The server uses **Streamable HTTP** transport (the current MCP standard). The endpoint is at:
+| Tool | What it does |
+|---|---|
+| `make_tokens` | `input`: the photo as `image_base64` **or** `upload_id` (from the REST API, or `sample`), an optional custom frame as `frame_base64`, plus the options above (`size` defaults to 512 here). Returns a JSON summary and one PNG `ImageContent` per token. |
+| `list_frames` | The stock frames. |
+| `preview_frame` | One stock frame's details and a small image of it. |
 
-```
-http://localhost:8000/mcp
-```
+Connect any MCP client that supports Streamable HTTP to
+`http://<host>:8000/mcp`.
 
-Compatible with all MCP clients that support HTTP transport (Claude Desktop, Claude.ai, Cursor, etc.).
+---
+
+## Frames
+
+A frame is any RGBA PNG. Its **opening** is the transparent (alpha < 128)
+region connected to the centre; the face crop is scaled to cover it, masked
+to it, and the frame is drawn on top. The opening is grown by about 1% so
+the photo slides under the ring's inner edge. Anything outside the frame
+stays transparent, so non-round frames work too. Frames with an opaque
+centre, or whose transparent centre reaches the image edge, are rejected.
+
+The stock frames are rendered procedurally by
+[`frames/generate/src/generate.py`](frames/generate/src/generate.py) and
+dedicated to the public domain
+([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
+[`frames/manifest.json`](frames/manifest.json) records each frame's
+license, author and source. To add CC-licensed art, drop the PNG into
+`frames/` and add a manifest entry with its attribution. The generator keeps
+entries it did not create.
+
+---
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` / `HOST` | `8000` / `0.0.0.0` | Where to listen. |
+| `SERVER_NAME` | `frp-token-maker` | MCP server and OpenAPI title. |
+| `UPLOAD_TTL_SECONDS` | `3600` | How long uploads are kept (in memory). |
+| `MAX_UPLOADS` | `200` | Oldest uploads are evicted beyond this. |
+| `MAX_UPLOAD_BYTES` | `26214400` | Largest accepted upload (25 MB). |
+| `MAX_IMAGE_PIXELS` | `50000000` | Largest accepted image, in pixels. |
+| `DETECT_MAX_SIDE` | `1920` | Photos are downscaled to this for detection (crops use the original). |
+| `FRAMES_DIR` | `/app/frames` | Stock frames and `manifest.json`. |
+| `MODEL_PATH` | `/app/models/face_detection_yunet_2023mar.onnx` | YuNet model. |
+
+Uploads live in the server's memory, so run one replica (or pin clients to
+one).
+
+---
+
+## Limitations
+
+- YuNet is trained on photos. Painted or drawn characters may not be
+  detected; lower `score_threshold` or use `no_face: whole_image`.
+- `frame_to_face` scales the frame up for faces that are large in the photo,
+  which can soften the frame's detail. Use `face_to_frame` or `size` if that
+  matters.
 
 ---
 
 ## Development
 
-The only requirement is **Docker**.
+Docker is the only requirement.
 
-### Run the tests
-
-```bash
-docker compose -f tests/docker-compose.yaml up --build --abort-on-container-exit --exit-code-from test
-```
-
-This starts the MCP server, waits for it to be healthy, then runs pytest against it with `pytest-mcp-tools`.
-
-### Lint
-
-```bash
-docker compose -f lint/docker-compose.yaml up --build --abort-on-container-exit
-```
-
-### Reformat
-
-```bash
-docker compose -f reformat/docker-compose.yaml up --build --abort-on-container-exit
-```
-
-Reformatting runs `black`, `docformatter`, and `isort` on `server/` and `tests/`, then writes changes back to disk (via volume mount). On non-main branches CI commits these changes automatically.
-
-### Validate docs
-
-```bash
-docker compose -f docs-validate/docker-compose.yaml up --build --abort-on-container-exit
-```
-
-### Run the MCP Inspector
-
-```bash
-docker compose -f inspector/docker-compose.yaml up --build
-```
-
-Then open the URL printed in the logs (includes the auth token):
-```
-http://localhost:6274/?MCP_PROXY_AUTH_TOKEN=<token>
-```
-
----
-
-## VS Code Tasks
-
-Open **Terminal → Run Task** (or `Ctrl+Shift+P → Tasks: Run Task`):
-
-| Task | What it does |
+| Task | Command |
 |---|---|
-| `test` | Runs the full test suite (server + test runner containers) |
-| `lint` | Runs ruff against `server/` and `tests/` |
-| `reformat` | Formats code with black + docformatter + isort |
-| `validate-docs` | Builds MkDocs site with `--strict` |
-| `inspector` | Starts the server + MCP Inspector (leaves running in background) |
+| Test | `docker compose -f tests/docker-compose.yaml up --build --abort-on-container-exit --exit-code-from test` |
+| Lint | `docker compose -f lint/docker-compose.yaml up --build --abort-on-container-exit` |
+| Reformat | `docker compose -f reformat/docker-compose.yaml up --build --abort-on-container-exit` |
+| Re-render frames | `docker compose -f frames/generate/docker-compose.yaml up --build --abort-on-container-exit` |
+| MCP Inspector | `docker compose -f inspector/docker-compose.yaml up --build`, then open http://localhost:6274 |
 
----
+All of these are also VS Code tasks (`.vscode/tasks.json`).
 
-## CI/CD Pipeline
+Tests run against a live server with
+[pytest-mcp-tools](https://github.com/sinan-ozel/pytest-mcp-tools) (MCP
+contract) and [pytest-openapi](https://github.com/sinan-ozel/pytest-openapi)
+(REST contract), plus `tests/test_api.py` and `tests/test_mcp.py` for the
+token images themselves.
 
-The workflow at [.github/workflows/ci.yaml](.github/workflows/ci.yaml) runs on every push and pull request:
+CI (`.github/workflows/ci.yaml`): reformat → lint + test → on `main`, publish
+the image to Docker Hub (needs the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`
+secrets). Bump `__version__` in `frp_token_maker/__init__.py` to cut a stable
+release; other code changes publish a dev image.
 
-```
-push (any branch)
-│
-├── reformat        ← runs black/isort/docformatter
-│   └── (commits reformatted code back, non-main branches only)
-│
-├── lint            ← ruff check (needs: reformat)
-├── test            ← pytest --mcp-tools (needs: reformat)
-├── validate-docs   ← mkdocs build --strict
-└── detect-changes  ← checks if server/ or README changed
-    │
-    └── publish (main only, when changed)
-        ├── Build & push Docker image to Docker Hub
-        │   ├── stable:  <org>/<server>:1.2.3  +  :latest
-        │   └── dev:     <org>/<server>:1.2.4.dev202401011200
-        ├── Tag stable release in git
-        ├── Create GitHub Release
-        └── publish-docs (stable + docs exist)
-            └── mike deploy to GitHub Pages
-```
+## License
 
-### Versioning
-
-Version is read from `server/__init__.py`. The logic:
-
-- If `__version__` > last git tag → **stable release** (tags git, pushes `:latest`)
-- If `__version__` == last git tag → **dev release** (appends `.devYYYYMMDDHHMM`, no `:latest`)
-
-Bump `__version__` in `server/__init__.py` to trigger a stable release on the next main push.
-
----
-
-## Project Structure
-
-```
-.
-├── Dockerfile                   # Builds and runs the MCP server
-├── pyproject.toml               # Project metadata, dependencies, tool config
-├── server/
-│   ├── __init__.py              # __version__ = "x.y.z"
-│   └── main.py                  # FastMCP server — add your tools here
-├── tests/
-│   ├── Dockerfile               # Test runner image
-│   ├── docker-compose.yaml      # mcp-server + test-runner services
-│   └── test_unit.py             # Placeholder — add your tests here
-├── reformat/                    # black + docformatter + isort container
-├── lint/                        # ruff container
-├── docs-validate/               # mkdocs build container
-├── inspector/                   # MCP Inspector + server for visual testing
-├── scripts/
-│   └── semver_compare.py        # Used by CI to compare versions
-└── .github/workflows/ci.yaml    # Full CI/CD pipeline
-```
+Code: MIT. Stock frames: CC0 1.0. YuNet model: MIT (OpenCV Zoo).

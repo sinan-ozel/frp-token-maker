@@ -1,3 +1,5 @@
+name: frp-token-maker-tests
+
 services:
   mcp-server:
     build:
@@ -13,7 +15,7 @@ services:
       retries: 12
       start_period: 20s
     environment:
-      - PYTHONUNBUFFERED=1
+      PYTHONUNBUFFERED: "1"
 
   test:
     build:
@@ -23,7 +25,21 @@ services:
     depends_on:
       mcp-server:
         condition: service_healthy
-    command: pytest --mcp-tools=http://mcp-server:8000 tests/
+    # pytest-openapi contract-tests every REST endpoint from /openapi.json,
+    # except the multipart upload (it only sends JSON bodies) and the
+    # binary frame image (it parses every 200 as JSON); those are covered
+    # in tests/test_api.py. Lenient mode: bodies generated from the schema
+    # carry made-up upload ids, which get the documented 404; lenient mode
+    # accepts any documented status (and checks its schema). test_api.py
+    # checks the exact behaviour.
+    command:
+      - pytest
+      - -v
+      - --mcp-tools=http://mcp-server:8000
+      - --openapi=http://mcp-server:8000
+      - --openapi-ignore=/(image|uploads)$
+      - --openapi-no-strict-example-checking
+      - tests/
     networks:
       - test-network
 
