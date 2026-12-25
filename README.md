@@ -1,5 +1,6 @@
 ![CI/CD](https://github.com/sinan-ozel/frp-token-maker/actions/workflows/ci.yaml/badge.svg?branch=main)
 ![License](https://img.shields.io/github/license/sinan-ozel/frp-token-maker.svg)
+[![Docker Pulls frp-token-maker](https://img.shields.io/docker/pulls/sinanozel/frp-token-maker?label=docker%20pulls%20frp-token-maker)](https://hub.docker.com/r/sinanozel/frp-token-maker)
 
 # frp-token-maker
 
